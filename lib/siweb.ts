@@ -1,5 +1,5 @@
-import { pool, addMovement } from "./db";
-import { cardNumbersIn, ticketCredit, type TicketLine } from "./points";
+import { pool, addMovement } from "./db.ts";
+import { cardNumbersIn, ticketCredit, type TicketLine } from "./points.ts";
 
 // Schema per SIWEB360 public API spec (inferred from examples): tickets carry no contact,
 // so members are matched by the card number written into `observaciones` at the till.
@@ -21,14 +21,22 @@ const groomingKeywords = () =>
 
 const euros = (cents: number) => (cents / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
 
+const PAGE = 1000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
 export type SyncResult = { tickets: number; awarded: number; reversed: number; unmatched: string[] };
 
 /** Imports POS tickets since the last run (re-reads the last day; movements are idempotent). */
 export async function syncTickets(): Promise<SyncResult> {
   const state = await pool.query<{ value: string }>("select value from sync_state where key = 'tickets_from'");
-  const from = state.rows[0]?.value ?? new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  // shortcut: one page of 1000 tickets per run; run the sync more often if a day ever exceeds that.
-  const tickets = await api<Ticket[]>("/api/public/tickets", { fecha_desde: from, limit: "1000" });
+  const from = state.rows[0]?.value ?? isoDay(Date.now() - 30 * 864e5);
+  // One request per day, so a long outage can't push tickets past the API's page limit unseen.
+  const tickets: Ticket[] = [];
+  for (let day = from; day <= isoDay(Date.now()); day = isoDay(Date.parse(day) + 864e5)) {
+    const page = await api<Ticket[]>("/api/public/tickets", { fecha_desde: day, fecha_hasta: day, limit: String(PAGE) });
+    if (page.length >= PAGE) throw new Error(`SIWEB360 returned ${PAGE} tickets for ${day}; some may be missing`);
+    tickets.push(...page);
+  }
   const r: SyncResult = { tickets: tickets.length, awarded: 0, reversed: 0, unmatched: [] };
 
   for (const t of tickets) {
@@ -54,7 +62,7 @@ export async function syncTickets(): Promise<SyncResult> {
   await pool.query(
     `insert into sync_state (key, value) values ('tickets_from', $1)
      on conflict (key) do update set value = excluded.value`,
-    [new Date(Date.now() - 864e5).toISOString().slice(0, 10)],
+    [isoDay(Date.now() - 864e5)],
   );
   return r;
 }

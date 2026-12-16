@@ -1,6 +1,6 @@
 import { Pool, type PoolClient } from "pg";
-import { updateWalletPoints } from "./wallet";
-import { CYCLE_POINTS, POINT_CENTS, tiersReached } from "./points";
+import { updateWalletPoints } from "./wallet.ts";
+import { CYCLE_POINTS, POINT_CENTS, tiersReached } from "./points.ts";
 
 const g = globalThis as unknown as { pool?: Pool };
 // Reuse one pool across Next dev hot reloads.
@@ -74,8 +74,11 @@ export async function addMovement(
   return true;
 }
 
-/** Marks a reward used at the till. Redeeming the last tier spends 10 points and starts a new cycle. */
-export async function redeemReward(memberId: number, rewardId: number): Promise<void> {
+/**
+ * Marks a reward used at the till. Redeeming the last tier spends 10 points and starts a new cycle.
+ * Returns false if the reward is not open (already used, or from an old cycle).
+ */
+export async function redeemReward(memberId: number, rewardId: number): Promise<boolean> {
   const m = await tx(async (c) => {
     const r = await c.query<{ tier: number }>(
       `update rewards set redeemed_at = now()
@@ -84,8 +87,8 @@ export async function redeemReward(memberId: number, rewardId: number): Promise<
        returning tier`,
       [rewardId, memberId],
     );
-    if (!r.rows[0]) throw new Error("Recompensa no disponible");
-    if (r.rows[0].tier !== CYCLE_POINTS) return null;
+    if (!r.rows[0]) return false;
+    if (r.rows[0].tier !== CYCLE_POINTS) return true;
     // Points above 10 carry into the new cycle.
     const spent = CYCLE_POINTS * POINT_CENTS;
     await c.query(
@@ -100,5 +103,6 @@ export async function redeemReward(memberId: number, rewardId: number): Promise<
     await syncRewards(c, up.rows[0]);
     return up.rows[0];
   });
-  if (m) await pushWallet(m);
+  if (typeof m === "object") await pushWallet(m);
+  return m !== false;
 }

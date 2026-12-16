@@ -8,8 +8,11 @@ import { Icon, Ladder, LoyaltyCard } from "@/app/components";
 
 export const dynamic = "force-dynamic";
 
-export default async function MemberPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function MemberPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }>;
+}) {
   const id = Number((await params).id);
+  const { error } = await searchParams;
   if (!Number.isInteger(id)) notFound();
   const m = (await pool.query<Member>("select * from members where id = $1", [id])).rows[0];
   if (!m) notFound();
@@ -32,6 +35,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           ? <a href={wallet} className="wallet-btn" target="_blank" rel="noopener"><Icon name="wallet" />Añadir a Google Wallet</a>
           : <span className="muted">Google Wallet no configurado</span>}
       </div>
+      {error && <p className="notice error" role="alert">{error}</p>}
       <div className="grid two-col">
         <div className="stack">
           <LoyaltyCard name={m.name} card={m.card_number} points={m.points} valueCents={m.value_cents} />

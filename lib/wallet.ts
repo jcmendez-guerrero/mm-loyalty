@@ -1,5 +1,5 @@
 import { sign } from "node:crypto";
-import { nextTier } from "./points";
+import { nextTier } from "./points.ts";
 
 // Google Wallet loyalty pass: one class (the programme) + one object per member.
 // Docs: https://developers.google.com/wallet/retail/loyalty-cards
@@ -12,8 +12,6 @@ const env = () => {
   if (!issuerId || !key) return null;
   return { issuerId, sa: JSON.parse(key) as ServiceAccount };
 };
-
-export const walletEnabled = () => env() !== null;
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 

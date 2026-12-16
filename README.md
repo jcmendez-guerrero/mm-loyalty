@@ -27,6 +27,7 @@ npm install
 npm run db:init              # creates tables (idempotent)
 npm run dev
 npm test                     # unit tests for points/card-matching rules
+DATABASE_URL_TEST=postgres://localhost/mm_loyalty_test npm test   # + ledger/sync tests (wipes that database's tables)
 ```
 
 ### Google Wallet
@@ -38,7 +39,8 @@ npm test                     # unit tests for points/card-matching rules
 
 ### Azure
 - **App**: `next build` produces `.next/standalone`. Deploy it to App Service (Node 22) or Container Apps with the start command `node server.js`.
-  Copy `.next/static` to `.next/standalone/.next/static` before deploying.
+  Before deploying, copy the static files in (the standalone server doesn't serve them otherwise):
+  `cp -r .next/static .next/standalone/.next/static && cp -r public .next/standalone/public`
 - **DB**: use your Azure Database for PostgreSQL. Point `DATABASE_URL` at it with `?sslmode=require` and run `db/schema.sql` once.
 - **Scheduled sync**: run a timer (Logic App, Azure Function timer, or a GitHub Actions cron) every 15 minutes:
   `curl -X POST -H "Authorization: Bearer $SYNC_SECRET" https://<site>/api/sync`
@@ -46,6 +48,7 @@ npm test                     # unit tests for points/card-matching rules
 ## Known limits
 - If `SIWEB360_API_TOKEN` is set in the shell environment, it overrides `.env.local`.
 - Each sync re-reads tickets from yesterday onward. A ticket cancelled more than a day after the sale is not reversed automatically; use a manual adjustment.
-- Each sync reads at most 1,000 tickets.
+- The sync reads one day at a time, and stops with an error if SIWEB360 returns 1,000 tickets for a single day (its page limit).
+  The start date only moves forward after a successful run, so an outage just means the next run catches up.
 - Apple Wallet is not built yet. It needs an Apple Developer Pass Type ID certificate and `.pkpass` signing. The card number and barcode are already compatible.
 - `/join` has no rate limiting or CAPTCHA. Put it behind Azure Front Door/WAF rules if bots become a problem.
